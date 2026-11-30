@@ -30,3 +30,5 @@ export * from './document-files'
 
 // Communication / Email Platform: provider settings, templates, messages, events
 export * from './communication'
+
+export * from './multi-country'

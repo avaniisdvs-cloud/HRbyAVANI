@@ -109,6 +109,7 @@ export const ADMIN_LANDING: AdminGroup[] = [
     id: 'related-org', titleEn: 'Organization Setup', titleAr: 'إعداد المؤسسة',
     descEn: 'Company structure and job setup.', icon: Building2, tint: 'var(--brand-active)',
     cards: [
+      { id: 'setup-center', titleEn: 'Setup Center', titleAr: 'مركز الإعداد', descEn: 'Preview country and employer setup', route: '/settings/setup', roles: [A, D, S] },
       { id: 'open-org', titleEn: 'Open Organization', titleAr: 'فتح المؤسسة', descEn: 'Legal entities, business units, departments, positions, grades, jobs, locations and projects.', route: '/master-data', roles: [A, D, S] },
     ],
   },

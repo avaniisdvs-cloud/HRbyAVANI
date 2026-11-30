@@ -17,7 +17,7 @@
  */
 import { translateError } from '@/lib/app-error'
 import { translateToArabic } from '@/lib/translation'
-import { and, eq, ilike, or, sql, asc, desc, count } from 'drizzle-orm'
+import { and, eq, exists, ilike, or, sql, asc, desc, count } from 'drizzle-orm'
 import { ZodError } from 'zod'
 import { buildOrderBy } from '@/lib/table-sort'
 import {
@@ -34,6 +34,7 @@ import { assertPersonIdentityUnique, identityHashColumns } from '@/lib/identity-
 import { requirePermission } from '@/lib/permissions'
 import { requireRole, type SessionUser } from '@/lib/auth'
 import { TENANT_ID } from '@/lib/constants'
+import { resolveScopedActor, scopedEntityFilter } from '@/lib/multi-country/access'
 import { evaluateManagerRole } from '@/lib/evaluate-manager-role'
 import { isManagerDirectReport } from './manager-scope'
 import {
@@ -377,10 +378,20 @@ export async function getPerson(id: string): Promise<PersonView | null> {
     'MANAGER', 'EMPLOYEE', 'SUPER_ADMIN', 'FINANCE',
   ])
 
+  const scopedAccess = process.env.ENABLE_MULTI_COUNTRY_SCOPED_ACCESS === 'true'
+  const actor = scopedAccess ? await resolveScopedActor(user) : null
+  if (scopedAccess && actor?.tenantId !== TENANT_ID) return null
+  const directoryScope = actor && or(
+    eq(persons.id, actor.personId),
+    exists(db.select({ id: legalEntities.id }).from(legalEntities).where(and(
+      eq(legalEntities.id, persons.legalEntityId), scopedEntityFilter(actor, 'workerDirectory'),
+    ))),
+  )
+
   const [row] = await db
     .select()
     .from(persons)
-    .where(and(eq(persons.tenantId, TENANT_ID), eq(persons.id, id)))
+    .where(and(eq(persons.tenantId, TENANT_ID), eq(persons.id, id), directoryScope ?? undefined))
     .limit(1)
   if (!row) return null
 
@@ -392,14 +403,14 @@ export async function getPerson(id: string): Promise<PersonView | null> {
   // session legalEntityId — a manager may always view a confirmed direct report,
   // and is blocked from everyone else.
   const isMgrDirectReport =
-    user.role === 'MANAGER' && !isSelf && Boolean(user.personId) &&
+    !actor && user.role === 'MANAGER' && !isSelf && Boolean(user.personId) &&
     (await isManagerDirectReport(id, user.personId as string))
 
   // QA-Audit-C2 fix — entity-scope guard. Per Security spec §2.4 every API
   // call is validated against the caller's entity scope. SUPER_ADMIN,
   // self-access, and a manager's confirmed direct report are the exceptions.
   if (
-    user.role !== 'SUPER_ADMIN'
+    !actor && user.role !== 'SUPER_ADMIN'
     && !isSelf
     && !isMgrDirectReport
     && user.legalEntityId !== row.legalEntityId
@@ -413,7 +424,7 @@ export async function getPerson(id: string): Promise<PersonView | null> {
   }
 
   // MANAGER may only read their direct reports (DB-resolved above).
-  if (user.role === 'MANAGER' && !isSelf) {
+  if (!actor && user.role === 'MANAGER' && !isSelf) {
     if (!user.personId) {
       throw new Error('FORBIDDEN: manager session has no linked person record')
     }
@@ -432,7 +443,7 @@ export async function getPerson(id: string): Promise<PersonView | null> {
       actorId:       user.id,
       actorName:     user.name,
       actorRole:     user.role,
-      actorEntityId: row.legalEntityId,
+      actorEntityId: actor?.legalEntityId ?? row.legalEntityId,
       channel:       'WEB',
       eventType:     isPrivilegedReader ? 'PERSON.PII_VIEWED' : 'PERSON.READ',
       resourceType:  'persons',
@@ -464,18 +475,24 @@ export async function listPersons(
     'MANAGER', 'SUPER_ADMIN', 'FINANCE',
   ])
   const f = ListPersonsFilterSchema.parse(filter)
+  const scopedAccess = process.env.ENABLE_MULTI_COUNTRY_SCOPED_ACCESS === 'true'
+  const actor = scopedAccess ? await resolveScopedActor(user) : null
+  // This legacy screen still uses the customer-specific runtime and its default tenant.
+  if (scopedAccess && actor?.tenantId !== TENANT_ID) throw new Error('FORBIDDEN: employee directory scope unavailable')
 
   // Entity scoping (Security spec §2.4) — non-SUPER_ADMIN can only see their
   // own legal entity. The optional filter must match if provided.
   const scopedEntityId =
-    user.role === 'SUPER_ADMIN'
+    actor || user.role === 'SUPER_ADMIN'
       ? f.legalEntityId
       : (f.legalEntityId ?? user.legalEntityId)
 
   const conditions = [eq(persons.tenantId, TENANT_ID)]
+  // BR-MC-02: a requested employer filter can narrow the account grants.
+  if (actor) conditions.push(scopedEntityFilter(actor, 'workerDirectory')!)
 
   // MANAGER sees only their direct reports via worker_assignments.line_manager_id.
-  if (user.role === 'MANAGER') {
+  if (!actor && user.role === 'MANAGER') {
     if (!user.personId) {
       throw new Error('FORBIDDEN: manager session has no linked person record')
     }

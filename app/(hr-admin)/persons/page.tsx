@@ -8,6 +8,7 @@ import { db } from '@/lib/db'
 import { legalEntities, departments } from '@/drizzle/schema'
 import { listPersons } from '@/modules/core-hr'
 import { TENANT_ID } from '@/lib/constants'
+import { resolveScopedActor, scopedEntityFilter } from '@/lib/multi-country/access'
 import { getLocale } from '@/lib/locale-server'
 import { EmployeesMasterDetail } from './EmployeesMasterDetail'
 
@@ -48,6 +49,11 @@ export default async function PersonsListPage({
   const allowed = ['HR_ADMIN', 'HR_DIRECTOR', 'PAYROLL_ADMIN', 'MANAGER', 'SUPER_ADMIN', 'FINANCE']
   if (!allowed.includes(session.user.role)) redirect(roleHome(session.user.role))
 
+  const scopedAccess = process.env.ENABLE_MULTI_COUNTRY_SCOPED_ACCESS === 'true'
+  const actor = scopedAccess ? await resolveScopedActor(session.user) : null
+  if (scopedAccess && actor?.tenantId !== TENANT_ID) redirect(roleHome(session.user.role))
+  const directoryScope = actor ? scopedEntityFilter(actor, 'workerDirectory') : undefined
+
   const locale = await getLocale()
   const sp = searchParams ? await searchParams : {} as SearchParams
 
@@ -66,11 +72,12 @@ export default async function PersonsListPage({
     }),
     db.select({ id: legalEntities.id, code: legalEntities.entityCode, nameEn: legalEntities.nameEn, nameAr: legalEntities.nameAr })
       .from(legalEntities)
-      .where(and(eq(legalEntities.tenantId, TENANT_ID), eq(legalEntities.isActive, true)))
+      .where(and(eq(legalEntities.tenantId, TENANT_ID), eq(legalEntities.isActive, true), directoryScope))
       .orderBy(asc(legalEntities.entityCode)),
     db.select({ id: departments.id, nameEn: departments.nameEn, nameAr: departments.nameAr, legalEntityId: departments.legalEntityId })
       .from(departments)
-      .where(and(eq(departments.tenantId, TENANT_ID), eq(departments.isActive, true)))
+      .innerJoin(legalEntities, eq(legalEntities.id, departments.legalEntityId))
+      .where(and(eq(departments.tenantId, TENANT_ID), eq(departments.isActive, true), directoryScope))
       .orderBy(asc(departments.nameEn)),
   ])
 

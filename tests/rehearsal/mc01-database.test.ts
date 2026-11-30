@@ -18,7 +18,7 @@ const { fixtureDb, session } = vi.hoisted(() => ({
   session: { user: null as SessionUser | null },
 }))
 vi.mock('@/lib/db', () => ({ db: fixtureDb.current }))
-vi.mock('@/lib/auth', () => ({ requireRole: vi.fn(), auth: async () => ({ user: session.user }) }))
+vi.mock('@/lib/auth', () => ({ requireRole: async () => session.user, auth: async () => ({ user: session.user }) }))
 
 const baseline = process.env.MC01_SCHEMA_BASELINE
 const runtime = process.env.MC01_PGLITE_RUNTIME
@@ -369,6 +369,48 @@ describe.skipIf(!baseline || !runtime)('MC-01 isolated PostgreSQL rehearsal', ()
 
       vi.stubEnv('ENABLE_MULTI_COUNTRY_SCOPED_ACCESS', 'false')
       expect((await fetchDocument(manager, restricted)).status).toBe(200)
+    } finally {
+      vi.unstubAllEnvs()
+      session.user = null
+    }
+  })
+
+
+  it('MC-02 applies the same employer scope to employee list and direct profile reads', async () => {
+    const { listPersons, getPerson } = await import('@/modules/core-hr/actions')
+    const setSession = async (email: string) => {
+      const [account] = await db.select().from(schema.userAccounts).where(eq(schema.userAccounts.primaryEmail, email))
+      session.user = {
+        id: account.id, name: 'Synthetic', email: account.primaryEmail, role: account.avaniisRole,
+        personId: account.personId, legalEntityId: account.primaryEntityId,
+      }
+    }
+    try {
+      vi.stubEnv('ENABLE_MULTI_COUNTRY_SCOPED_ACCESS', 'true')
+      await setSession('ae-local.hr_admin@example.invalid')
+      expect((await listPersons()).rows.map(row => row.personNumber)).toEqual(['ae-cross', 'ae-local', 'ae-manager'])
+      expect((await listPersons({ legalEntityId: id('IN') })).rows).toEqual([])
+      expect(await getPerson(id('in-cross'))).toBeNull()
+      expect(await getPerson(id('other-worker'))).toBeNull()
+      expect(await getPerson(id('ae-cross'))).toMatchObject({ personNumber: 'ae-cross' })
+
+      await setSession('ae-manager.hr_director@example.invalid')
+      expect((await listPersons()).total).toBe(6)
+      expect(await getPerson(id('in-cross'))).toMatchObject({ personNumber: 'in-cross' })
+      expect(await getPerson(id('other-worker'))).toBeNull()
+
+      await setSession('ae-manager.manager@example.invalid')
+      expect((await listPersons()).total).toBe(0)
+      expect(await getPerson(id('in-cross'))).toBeNull()
+      expect(await getPerson(id('ae-manager'))).toMatchObject({ personNumber: 'ae-manager' })
+
+      await setSession('other-worker.hr_director@example.invalid')
+      await expect(listPersons()).rejects.toThrow('FORBIDDEN')
+      expect(await getPerson(id('ae-cross'))).toBeNull()
+
+      vi.stubEnv('ENABLE_MULTI_COUNTRY_SCOPED_ACCESS', 'false')
+      await setSession('ae-local.hr_admin@example.invalid')
+      expect((await listPersons()).total).toBe(3)
     } finally {
       vi.unstubAllEnvs()
       session.user = null

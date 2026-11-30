@@ -806,6 +806,7 @@ function SqlPanel({ canWrite, onAuditRefresh }: SqlPanelProps) {
       <div className="do-nl-bar">
         <Sparkles size={14} style={{ color: '#6ab0ff', flexShrink: 0 }} />
         <input
+          aria-label={locale === 'ar' ? 'اسأل بلغة طبيعية' : 'Ask in plain language'}
           className="do-nl-input"
           placeholder={locale === 'ar' ? "اسأل بلغة طبيعية… (مثال: 'show all employees hired this year')" : "Ask in plain English… (e.g. 'show all employees hired this year')"}
           value={nlPrompt}
@@ -1021,7 +1022,7 @@ export function DataOpsApp({ canWrite, accessRole = 'HR_ADMIN_GROUP', personId }
       {/* Top toolbar */}
       <div className="do-toolbar">
         <Database size={16} className="do-toolbar-icon" />
-        <span className="do-toolbar-title">{locale === 'ar' ? 'مركز البيانات المؤسسي' : 'Enterprise Data Hub'}</span>
+        <span className="do-toolbar-title">{locale === 'ar' ? 'مستكشف البيانات' : 'Data Explorer'}</span>
 
         <span style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', padding: '3px 8px', borderRadius: 4, border: `1px solid ${accessInfo.border}`, background: accessInfo.bg }}>
           <span style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 'var(--text-caption)', fontWeight: 600, color: accessInfo.color }}>

@@ -39,7 +39,7 @@ import { computeClosingBalance } from '@/modules/absence/services'
 import { resolveManagerPersonScope } from '@/modules/absence/report-scope'
 import { resolvePendingApprovers } from '@/modules/workflow/queries'
 
-export const metadata = { title: 'Reports' }
+export const metadata = { title: 'Report Library' }
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -91,6 +91,13 @@ const ALL_REPORTS: { id: ReportId; labelEn: string; labelAr: string; roles: stri
     id: 'audit-trail',     labelEn: 'Audit Trail',             labelAr: 'سجل التدقيق',
     roles: ['SUPER_ADMIN'],
   },
+]
+
+const REPORT_GROUPS: { id: string; en: string; ar: string; reports: ReportId[] }[] = [
+  { id: 'workforce', en: 'Workforce', ar: 'القوى العاملة', reports: ['headcount'] },
+  { id: 'leave', en: 'Leave & Time', ar: 'الإجازات والدوام', reports: ['leave-summary', 'leave-balances'] },
+  { id: 'documents', en: 'Documents & Contracts', ar: 'المستندات والعقود', reports: ['doc-expiry', 'contracts'] },
+  { id: 'audit', en: 'Audit & Compliance', ar: 'التدقيق والامتثال', reports: ['audit-trail'] },
 ]
 
 function reportIcon(id: ReportId) {
@@ -875,9 +882,14 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
           fontSize: 'var(--text-caption)', fontWeight: 700, textTransform: 'uppercase',
           letterSpacing: '1.2px', fontFamily: 'var(--font-mono)', color: 'var(--ink-3)',
         }}>
-          {locale === 'ar' ? 'التقارير' : 'Reports'}
+          {locale === 'ar' ? 'مكتبة التقارير' : 'Report Library'}
         </div>
-        {visibleReports.map(r => {
+        {REPORT_GROUPS.map(group => {
+          const reports = visibleReports.filter(report => group.reports.includes(report.id))
+          if (!reports.length) return null
+          return <section key={group.id} aria-labelledby={`report-group-${group.id}`}>
+            <h2 className="unified-section" id={`report-group-${group.id}`}>{locale === 'ar' ? group.ar : group.en}</h2>
+            {reports.map(r => {
           const Icon    = reportIcon(r.id)
           const isActive = r.id === activeId
           const params  = new URLSearchParams(sp as Record<string, string>)
@@ -900,6 +912,8 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
               {locale === 'ar' ? r.labelAr : r.labelEn}
             </Link>
           )
+            })}
+          </section>
         })}
 
         {/* Employee Movement lives on its own route (/reports/employee-movement).
@@ -907,6 +921,8 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
             workspace secondary-nav panel is suppressed for admin roles, so this
             in-page panel is their effective Reports navigation. */}
         {['HR_ADMIN', 'HR_DIRECTOR', 'SUPER_ADMIN'].includes(role) && (
+          <section aria-labelledby="report-group-workforce-changes">
+          <h2 className="unified-section" id="report-group-workforce-changes">{locale === 'ar' ? 'تغيرات القوى العاملة' : 'Workforce Changes'}</h2>
           <Link
             href="/reports/employee-movement"
             style={{
@@ -920,12 +936,15 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
             <BarChart3 size={15} strokeWidth={1.75} style={{ flexShrink: 0 }} />
             {locale === 'ar' ? 'حركة الموظفين' : 'Employee Movement'}
           </Link>
+          </section>
         )}
 
         {/* Insurance Reports lives on its own route (/reports/insurance). It is
             listed here so it remains reachable now that the Reports workspace
             secondary-nav panel is suppressed (2-level navigation). */}
         {['HR_ADMIN', 'HR_DIRECTOR', 'SUPER_ADMIN'].includes(role) && (
+          <section aria-labelledby="report-group-benefits">
+          <h2 className="unified-section" id="report-group-benefits">{locale === 'ar' ? 'المزايا' : 'Benefits'}</h2>
           <Link
             href="/reports/insurance"
             style={{
@@ -939,6 +958,7 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
             <HeartPulse size={15} strokeWidth={1.75} style={{ flexShrink: 0 }} />
             {locale === 'ar' ? 'تقارير التأمين' : 'Insurance Reports'}
           </Link>
+          </section>
         )}
       </div>
       )}

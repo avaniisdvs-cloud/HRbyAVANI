@@ -108,7 +108,7 @@ export function PendingChangesClient({ initialData, canCancel }: Props) {
             margin:      0,
             lineHeight:  1.2,
           }}>
-            Pending Future Changes
+            Scheduled Employee Changes
           </PageTitle>
           <p style={{
             fontFamily: 'var(--font-sans)',

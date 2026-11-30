@@ -376,7 +376,7 @@ function MigrationDashboard({ pkg, execResult, scorecard, status, transformSumma
     return (
       <div className="rounded-lg border p-4" style={{ background: 'var(--surface)', borderColor: 'var(--border)' }}>
         <p className="text-xs font-semibold uppercase tracking-wide mb-3" style={{ color: 'var(--ink-3)' }}>
-          Enterprise Data Migration Factory — Migration Dashboard
+          Data Migration
         </p>
         <div className="flex flex-wrap gap-3">
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
@@ -406,7 +406,7 @@ function MigrationDashboard({ pkg, execResult, scorecard, status, transformSumma
   return (
     <div className="rounded-lg border p-4" style={{ background: 'var(--surface)', borderColor: 'var(--border)' }}>
       <p className="text-xs font-semibold uppercase tracking-wide mb-3" style={{ color: 'var(--ink-3)' }}>
-        Enterprise Data Migration Factory — Migration Dashboard
+        Data Migration
       </p>
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-8 mb-3">
         {pkgCards?.map(c => (
@@ -745,7 +745,7 @@ export function MigrationConsoleV2({ initialStatus }: { initialStatus: Migration
       {/* Header */}
       <div className="flex items-start justify-between gap-4 flex-wrap">
         <div>
-          <PageTitle className="text-2xl" style={{ fontFamily: 'var(--font-serif)' }}>{locale === 'ar' ? 'مصنع ترحيل البيانات المؤسسي' : 'Enterprise Data Migration Factory'}</PageTitle>
+          <PageTitle className="text-2xl" style={{ fontFamily: 'var(--font-serif)' }}>{locale === 'ar' ? 'ترحيل البيانات' : 'Data Migration'}</PageTitle>
           <p className="text-sm mt-0.5" style={{ color: 'var(--ink-2)' }}>
             {locale === 'ar' ? 'SUPER_ADMIN · ترحيل موجَّه من ١١ خطوة · كل عملية كتابة تتطلب تأكيدًا صريحًا' : 'SUPER_ADMIN · 11-step guided migration · every write requires explicit confirmation'}
           </p>

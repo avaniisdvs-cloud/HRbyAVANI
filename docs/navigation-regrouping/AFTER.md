@@ -1,0 +1,141 @@
+# HR navigation — After
+
+Super Admin configuration. Payroll appears only when enabled.
+
+- **Overview**
+  - Dashboard → `/dashboard`
+  - My Approvals → `/approvals`
+- **People**
+  - **Employee Records**
+    - Employees → `/persons`
+    - Employee Directory → `/directory`
+    - Reporting Lines → `/org-chart`
+    - Scheduled Employee Changes → `/pending-changes`
+  - **Team**
+    - My Team → `/my-team`
+  - **Employee Lifecycle**
+    - Probation → `/admin/probation`
+    - Exit Clearance → `/admin/exit-clearance`
+  - **Import**
+    - Import Employees → `/persons/import`
+- **Organization**
+  - **Company Structure**
+    - Legal Entities → `/master-data/legal-entities`
+    - Business Units → `/master-data/business-units`
+    - Departments → `/master-data/departments`
+    - Locations → `/master-data/locations`
+  - **Jobs & Positions**
+    - Jobs → `/master-data/jobs`
+    - Positions → `/master-data/positions`
+    - Grades → `/master-data/grades`
+  - Projects → `/master-data/projects`
+- **Leave & Time**
+  - **Leave**
+    - Leave Requests → `/absence`
+    - Leave Balances → `/absence/balances`
+    - Leave Calendar → `/absence/calendar`
+  - **Time**
+    - Timesheets → `/timesheets`
+    - Team Timesheets → `/timesheets/team`
+  - **Setup**
+    - Work Schedules → `/master-data/work-schedules`
+    - Holiday Calendars → `/master-data/holiday-calendars`
+    - Leave Types → `/master-data/leave-types`
+    - Leave Rules → `/settings/leave-rules`
+- **Payroll**
+  - **Processing**
+    - Payroll Runs → `/payroll/runs`
+    - Bank Files → `/payroll/wps`
+  - **Setup**
+    - Pay Components → `/payroll/salary-elements`
+    - Payroll Definitions → `/payroll/definitions`
+    - Tax Tables → `/payroll/tax` (coming soon)
+    - Benefits → `/payroll/benefits` (coming soon)
+  - **Reporting**
+    - Payroll Reports → `/payroll/reports`
+- **Workflows**
+  - **Monitoring**
+    - Workflow Runs → `/workflows`
+    - Workflow Operations → `/approvals/operations`
+  - **Setup**
+    - Workflow Builder → `/configuration/workflows`
+    - Approval Groups → `/configuration/workflows/groups`
+    - Approval Delegation → `/configuration/workflows/delegations`
+- **Employee Letters**
+  - Employee Letters → `/employee-letters`
+- **Reports**
+  - Report Library → `/reports`
+  - **Employee Records**
+    - Employee History → `/reports/employee-history`
+  - **Workforce Changes**
+    - Employee Movement → `/reports/employee-movement`
+  - **Benefits**
+    - Insurance Reports → `/reports/insurance`
+- **Ask ARIA**
+  - Ask ARIA → `/aria`
+- **Administration**
+  - Administration Overview → `/settings`
+  - **Users & Access**
+    - Users & Roles → `/users`
+    - Role Permissions → `/settings/permissions` (Super Admin only)
+    - Feature Permissions → `/access/feature-permissions` (Super Admin only)
+  - **Branding & Appearance**
+    - Company Branding → `/settings/branding` (Super Admin only)
+  - **Communications**
+    - Communication Settings → `/settings/communication`
+- **Data Tools** (Super Admin only)
+  - Data Explorer → `/admin/dataops`
+  - Data Migration → `/admin/migration`
+
+## Administration landing page
+
+- **Users & Access**
+  - Role Permissions → `/settings/permissions` (SUPER_ADMIN)
+  - Feature Permissions → `/access/feature-permissions` (SUPER_ADMIN)
+- **Branding & Appearance**
+  - Company Branding → `/settings/branding` (SUPER_ADMIN)
+  - Appearance → `/settings/appearance` (HR_DIRECTOR, SUPER_ADMIN)
+- **Communications**
+  - Communication Settings → `/settings/communication` (HR_ADMIN, HR_DIRECTOR, SUPER_ADMIN)
+  - Notifications → `/settings/notifications` (HR_DIRECTOR, SUPER_ADMIN)
+- **HR Policies & Compliance**
+  - Policy Library → `/settings/policy` (HR_DIRECTOR, SUPER_ADMIN)
+  - Compliance Rules → `/settings/compliance` (HR_ADMIN, HR_DIRECTOR, SUPER_ADMIN)
+  - Employee Numbering → `/settings/employee-numbers` (HR_ADMIN, HR_DIRECTOR, SUPER_ADMIN)
+  - Insurance Plans → `/settings/insurance-plans` (HR_ADMIN, HR_DIRECTOR, SUPER_ADMIN)
+  - Insurance Policy → `/settings/insurance-policy` (HR_ADMIN, HR_DIRECTOR, SUPER_ADMIN)
+- **Forms & Documents**
+  - Document Branding → `/settings/document-branding` (HR_ADMIN, SUPER_ADMIN)
+  - Letter Templates → `/settings/letter-templates` (HR_ADMIN, HR_DIRECTOR, SUPER_ADMIN)
+  - Form Layout → `/settings/form-layout` (HR_DIRECTOR, SUPER_ADMIN)
+  - Custom Fields → `/settings/custom-fields` (HR_DIRECTOR, SUPER_ADMIN)
+- **System Settings**
+  - Company Currency → `/settings/currency-setup` (HR_ADMIN, HR_DIRECTOR, SUPER_ADMIN)
+  - ARIA Configuration → `/settings/ai-agent` (SUPER_ADMIN)
+  - Integrations → `/settings/integrations` (SUPER_ADMIN) (coming soon)
+  - API & Webhooks → `/settings/api-webhooks` (SUPER_ADMIN) (coming soon)
+- **Organization Setup**
+  - Open Organization → `/master-data` (HR_ADMIN, HR_DIRECTOR, SUPER_ADMIN)
+- **Leave & Time Setup**
+  - Leave Rules → `/settings/leave-rules` (HR_ADMIN, HR_DIRECTOR, SUPER_ADMIN)
+  - Absence Types → `/settings/absence-types` (HR_ADMIN, HR_DIRECTOR, SUPER_ADMIN)
+  - Backdate Policy → `/absence/backdate-policy` (HR_ADMIN, HR_DIRECTOR, SUPER_ADMIN)
+- **Workflow Settings**
+  - Approval Workflows → `/settings/workflows` (HR_DIRECTOR, SUPER_ADMIN)
+  - Approval Delegation → `/settings/delegations` (HR_ADMIN, HR_DIRECTOR, SUPER_ADMIN)
+- **Payroll**
+  - Payroll Definitions → `/payroll/definitions` (HR_DIRECTOR, SUPER_ADMIN, PAYROLL_ADMIN, FINANCE)
+  - Salary Elements → `/payroll/salary-elements` (HR_DIRECTOR, SUPER_ADMIN, PAYROLL_ADMIN, FINANCE)
+  - Payroll Runs → `/payroll/runs` (HR_DIRECTOR, SUPER_ADMIN, PAYROLL_ADMIN, FINANCE)
+  - WPS File → `/payroll/wps` (HR_DIRECTOR, SUPER_ADMIN, PAYROLL_ADMIN, FINANCE)
+
+## Inside Report Library
+
+- **Workforce:** Headcount by Department
+- **Leave & Time:** Leave Summary, Leave Balances
+- **Documents & Contracts:** Document Expiry, Contract Renewals
+- **Audit & Compliance:** Audit Trail
+- **Workforce Changes:** Employee Movement
+- **Benefits:** Insurance Reports
+
+Role filters and report queries are unchanged. The HR workspace sidebar also links to Employee History under Reports → Employee Records.

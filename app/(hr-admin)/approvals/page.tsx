@@ -6,7 +6,7 @@ import { auth, roleHome } from '@/lib/auth'
 import { getPendingApprovalsV2, getApprovalHistoryForUser } from '@/modules/workflow'
 import { getLocale } from '@/lib/locale-server'
 
-export const metadata = { title: 'Approvals' }
+export const metadata = { title: 'My Approvals' }
 
 const APPROVER_ROLES = ['EMPLOYEE', 'MANAGER', 'HR_ADMIN', 'HR_DIRECTOR', 'SUPER_ADMIN']
 
@@ -159,7 +159,7 @@ export default async function ApprovalsPage({
           fontFamily: 'var(--font-serif)', fontSize: 30, fontWeight: 500,
           letterSpacing: '-0.5px', color: 'var(--ink-1)', margin: '0 0 4px',
         }}>
-          {ar ? 'الموافقات' : 'Approvals'}
+          {ar ? 'موافقاتي' : 'My Approvals'}
         </PageTitle>
         <p style={{ fontSize: 'var(--text-body)', color: 'var(--ink-3)', margin: 0 }}>
           {ar ? 'الموافقات المعلّقة وسجل قراراتك' : 'Your pending approvals and decision history'}

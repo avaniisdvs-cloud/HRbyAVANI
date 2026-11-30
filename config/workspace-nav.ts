@@ -103,29 +103,22 @@ export function getActiveWorkspaceId(
     ? workspaces
     : workspaces.filter(w => !w.superAdminOnly)
 
+  let best: { id: string; length: number } | undefined
+  function consider(id: string, prefix: string) {
+    const matches = pathname === prefix || (prefix !== '/dashboard' && pathname.startsWith(prefix + '/'))
+    if (matches && (!best || prefix.length > best.length)) best = { id, length: prefix.length }
+  }
   for (const ws of visible) {
-    for (const group of ws.nav) {
-      for (const item of group.items) {
+    if (ws.route) consider(ws.id, ws.match ?? ws.route)
+    for (const { items } of ws.nav) {
+      for (const item of items) {
         if (item.comingSoon) continue
-        const prefix = item.match ?? item.route
-        if (prefix === '/dashboard') {
-          if (pathname === '/dashboard') return ws.id
-          continue
-        }
-        if (pathname === prefix || pathname.startsWith(prefix + '/')) {
-          return ws.id
-        }
-      }
-    }
-    // workspace-level direct route (no secondary nav)
-    if (ws.route) {
-      const wsPrefix = ws.match ?? ws.route
-      if (pathname === wsPrefix || pathname.startsWith(wsPrefix + '/')) {
-        return ws.id
+        if (role !== 'SUPER_ADMIN' && (item.superAdminOnly || (item.allowedRoles && !item.allowedRoles.includes(role ?? '')))) continue
+        consider(ws.id, item.match ?? item.route)
       }
     }
   }
-  return null
+  return best?.id ?? null
 }
 
 // ── Payroll workstream nav gate ───────────────────────────────────────────────
@@ -165,8 +158,7 @@ export const WORKSPACE_NAV: WorkspaceConfig = [
       {
         items: [
           { id: 'dashboard',  labelEn: 'Dashboard',  labelAr: 'لوحة التحكم', icon: Home,         route: '/dashboard' },
-          { id: 'approvals',  labelEn: 'Approvals',  labelAr: 'الموافقات',   icon: ClipboardCheck, route: '/approvals', match: '/approvals' },
-          { id: 'workflow-operations', labelEn: 'Workflow Operations', labelAr: 'عمليات سير العمل', icon: BarChart3, route: '/approvals/operations', match: '/approvals/operations', allowedRoles: ['HR_ADMIN', 'HR_DIRECTOR', 'SUPER_ADMIN'], isNew: true },
+          { id: 'approvals',  labelEn: 'My Approvals',  labelAr: 'موافقاتي',   icon: ClipboardCheck, route: '/approvals', match: '/approvals' },
         ],
       },
     ],
@@ -181,16 +173,24 @@ export const WORKSPACE_NAV: WorkspaceConfig = [
     shortcut: '⌘2',
     nav: [
       {
+        label: 'Employee Records',
+        labelAr: 'سجلات الموظفين',
         items: [
           { id: 'employees', labelEn: 'Employees',         labelAr: 'الموظفون',                icon: Users,   route: '/persons' },
-          { id: 'directory', labelEn: 'Directory',         labelAr: 'الدليل',                  icon: Grid,    route: '/directory' },
-          { id: 'org-chart', labelEn: 'Employee Organization Structure',         labelAr: 'الهيكل التنظيمي للموظفين',         icon: Network, route: '/org-chart' },
-          { id: 'my-team',   labelEn: 'My Team',           labelAr: 'فريقي',                   icon: Users,   route: '/my-team',  match: '/my-team' },
-          { id: 'import',    labelEn: 'Import Employees',  labelAr: 'استيراد الموظفين',        icon: Upload,  route: '/persons/import', match: '/persons/import', isNew: true },
+          { id: 'directory', labelEn: 'Employee Directory',         labelAr: 'دليل الموظفين',                  icon: Grid,    route: '/directory' },
+          { id: 'org-chart', labelEn: 'Reporting Lines',         labelAr: 'التسلسل الإداري',         icon: Network, route: '/org-chart' },
+          { id: 'pending-changes',   labelEn: 'Scheduled Employee Changes', labelAr: 'تغييرات الموظفين المجدولة', icon: CalendarClock, route: '/pending-changes', isNew: true },
         ],
       },
       {
-        label:   'Lifecycle',
+        label: 'Team',
+        labelAr: 'الفريق',
+        items: [
+          { id: 'my-team',   labelEn: 'My Team',           labelAr: 'فريقي',                   icon: Users,   route: '/my-team',  match: '/my-team' },
+        ],
+      },
+      {
+        label: 'Employee Lifecycle',
         labelAr: 'دورة حياة الموظف',
         items: [
           { id: 'probation',     labelEn: 'Probation',     labelAr: 'فترة التجربة',        icon: ClipboardCheck, route: '/admin/probation',     match: '/admin/probation' },
@@ -198,10 +198,10 @@ export const WORKSPACE_NAV: WorkspaceConfig = [
         ],
       },
       {
-        label:   'Access',
-        labelAr: 'الوصول',
+        label: 'Import',
+        labelAr: 'الاستيراد',
         items: [
-          { id: 'users-roles', labelEn: 'Users & Roles', labelAr: 'المستخدمون والصلاحيات', icon: ShieldCheck, route: '/users' },
+          { id: 'import',    labelEn: 'Import Employees',  labelAr: 'استيراد الموظفين',        icon: Upload,  route: '/persons/import', match: '/persons/import', isNew: true },
         ],
       },
     ],
@@ -216,34 +216,25 @@ export const WORKSPACE_NAV: WorkspaceConfig = [
     shortcut: '⌘3',
     nav: [
       {
+        label: 'Company Structure',
+        labelAr: 'هيكل الشركة',
         items: [
           { id: 'legal-entities',  labelEn: 'Legal Entities',  labelAr: 'الكيانات القانونية', icon: Building2, route: '/master-data/legal-entities' },
           { id: 'business-units', labelEn: 'Business Units', labelAr: 'وحدات العمل',        icon: Boxes,     route: '/master-data/business-units' },
           { id: 'departments',    labelEn: 'Departments',    labelAr: 'الأقسام',             icon: Building,  route: '/master-data/departments' },
+          { id: 'locations',        labelEn: 'Locations',         labelAr: 'المواقع',                      icon: MapPin,       route: '/master-data/locations' },
+        ],
+      },
+      {
+        label: 'Jobs & Positions',
+        labelAr: 'الوظائف والمناصب',
+        items: [
+          { id: 'jobs',        labelEn: 'Jobs',        labelAr: 'الأدوار الوظيفية', icon: Wrench, route: '/master-data/jobs' },
           { id: 'positions',      labelEn: 'Positions',      labelAr: 'المناصب',            icon: Briefcase, route: '/master-data/positions' },
           { id: 'grades',         labelEn: 'Grades',         labelAr: 'الدرجات',            icon: Layers,    route: '/master-data/grades' },
         ],
       },
       {
-        label:   'Geography',
-        labelAr: 'الجغرافيا',
-        items: [
-          { id: 'locations',        labelEn: 'Locations',         labelAr: 'المواقع',                      icon: MapPin,       route: '/master-data/locations' },
-          { id: 'work-schedules',   labelEn: 'Work Schedules',    labelAr: 'جداول العمل',                  icon: CalendarRange, route: '/master-data/work-schedules' },
-          { id: 'holiday-calendars',labelEn: 'Holiday Calendars', labelAr: 'تقويمات الإجازات الرسمية',    icon: CalendarDays, route: '/master-data/holiday-calendars' },
-        ],
-      },
-      {
-        label:   'Job Model',
-        labelAr: 'النموذج الوظيفي',
-        items: [
-          { id: 'jobs',        labelEn: 'Jobs',        labelAr: 'الأدوار الوظيفية', icon: Wrench, route: '/master-data/jobs' },
-          { id: 'leave-types', labelEn: 'Leave Types', labelAr: 'أنواع الإجازات',   icon: Tag,    route: '/master-data/leave-types' },
-        ],
-      },
-      {
-        label:   'Projects',
-        labelAr: 'المشاريع',
         items: [
           { id: 'projects', labelEn: 'Projects', labelAr: 'المشاريع', icon: FolderKanban, route: '/master-data/projects' },
         ],
@@ -260,6 +251,8 @@ export const WORKSPACE_NAV: WorkspaceConfig = [
     shortcut: '⌘4',
     nav: [
       {
+        label: 'Leave',
+        labelAr: 'الإجازات',
         items: [
           { id: 'leave-requests', labelEn: 'Leave Requests', labelAr: 'طلبات الإجازة',    icon: CalendarDays,  route: '/absence',          match: '/absence' },
           { id: 'leave-balances', labelEn: 'Leave Balances', labelAr: 'أرصدة الإجازات',   icon: BarChart3,     route: '/absence/balances' },
@@ -267,19 +260,23 @@ export const WORKSPACE_NAV: WorkspaceConfig = [
         ],
       },
       {
-        label:   'Time',
+        label: 'Time',
         labelAr: 'الدوام',
         items: [
           { id: 'timesheets',      labelEn: 'Timesheets',      labelAr: 'جداول الدوام',          icon: Clock, route: '/timesheets',      match: '/timesheets' },
           { id: 'team-timesheets', labelEn: 'Team Timesheets', labelAr: 'جداول دوام الفريق',     icon: Clock, route: '/timesheets/team',  match: '/timesheets/team' },
         ],
       },
-      // C2-R1: the "Configuration" subgroup (Leave Rules, Backdate Policy) was
-      // removed from this operational workspace. Those are configuration pages
-      // owned by Administration → Settings (config/admin-landing.ts, Leave & Time
-      // group). Linking them here routed into /settings/* and flipped the active
-      // workspace to Administration — the duplicate "Leave & Time → Settings →
-      // Leave Rules" trail. Leave & Time now shows operational items only.
+      {
+        label: 'Setup',
+        labelAr: 'الإعداد',
+        items: [
+          { id: 'work-schedules',   labelEn: 'Work Schedules',    labelAr: 'جداول العمل',                  icon: CalendarRange, route: '/master-data/work-schedules' },
+          { id: 'holiday-calendars',labelEn: 'Holiday Calendars', labelAr: 'تقويمات الإجازات الرسمية',    icon: CalendarDays, route: '/master-data/holiday-calendars' },
+          { id: 'leave-types', labelEn: 'Leave Types', labelAr: 'أنواع الإجازات',   icon: Tag,    route: '/master-data/leave-types' },
+          { id: 'leave-rules', labelEn: 'Leave Rules', labelAr: 'قواعد الإجازة', route: '/settings/leave-rules' },
+        ],
+      },
     ],
   },
 
@@ -292,20 +289,28 @@ export const WORKSPACE_NAV: WorkspaceConfig = [
     shortcut: '⌘5',
     nav: [
       {
+        label: 'Processing',
+        labelAr: 'المعالجة',
         items: [
           { id: 'payroll-runs',    labelEn: 'Payroll Runs',   labelAr: 'دورات الرواتب',     icon: Banknote,  route: '/payroll/runs' },
-          { id: 'pay-components',  labelEn: 'Pay Components', labelAr: 'مكونات الراتب',     icon: Layers,    route: '/payroll/salary-elements' },
           { id: 'bank-files',      labelEn: 'Bank Files',     labelAr: 'ملفات البنك',       icon: FileText,  route: '/payroll/wps' },
         ],
       },
       {
-        label:   'Setup',
+        label: 'Setup',
         labelAr: 'الإعداد',
         items: [
+          { id: 'pay-components',  labelEn: 'Pay Components', labelAr: 'مكونات الراتب',     icon: Layers,    route: '/payroll/salary-elements' },
           { id: 'payroll-definitions', labelEn: 'Payroll Definitions', labelAr: 'تعريفات الرواتب', icon: Banknote, route: '/payroll/definitions' },
-          { id: 'payroll-reports', labelEn: 'Payroll Reports', labelAr: 'تقارير الرواتب', icon: FileText, route: '/payroll/reports' },
           { id: 'tax-tables', labelEn: 'Tax Tables', labelAr: 'جداول الضرائب',   icon: FileText, route: '/payroll/tax',        comingSoon: true },
           { id: 'benefits',   labelEn: 'Benefits',   labelAr: 'الفوائد',          icon: HeartPulse, route: '/payroll/benefits', comingSoon: true },
+        ],
+      },
+      {
+        label: 'Reporting',
+        labelAr: 'التقارير',
+        items: [
+          { id: 'payroll-reports', labelEn: 'Payroll Reports', labelAr: 'تقارير الرواتب', icon: FileText, route: '/payroll/reports' },
         ],
       },
     ],
@@ -320,11 +325,20 @@ export const WORKSPACE_NAV: WorkspaceConfig = [
     shortcut: '⌘6',
     nav: [
       {
+        label: 'Monitoring',
+        labelAr: 'المتابعة',
         items: [
           { id: 'workflow-runs',   labelEn: 'Workflow Runs',   labelAr: 'تشغيلات سير العمل', icon: ClipboardCheck, route: '/workflows',                            match: '/workflows' },
+          { id: 'workflow-operations', labelEn: 'Workflow Operations', labelAr: 'عمليات سير العمل', icon: BarChart3, route: '/approvals/operations', match: '/approvals/operations', allowedRoles: ['HR_ADMIN', 'HR_DIRECTOR', 'SUPER_ADMIN'], isNew: true },
+        ],
+      },
+      {
+        label: 'Setup',
+        labelAr: 'الإعداد',
+        items: [
           { id: 'workflow-builder',labelEn: 'Workflow Builder', labelAr: 'منشئ سير العمل',   icon: Settings2,      route: '/configuration/workflows',              match: '/configuration/workflows' },
           { id: 'approval-groups', labelEn: 'Approval Groups', labelAr: 'مجموعات الموافقة', icon: Users,          route: '/configuration/workflows/groups',        match: '/configuration/workflows/groups' },
-          { id: 'delegations',     labelEn: 'Delegations',     labelAr: 'التفويضات',         icon: GitBranch,      route: '/configuration/workflows/delegations',   match: '/configuration/workflows/delegations' },
+          { id: 'delegations',     labelEn: 'Approval Delegation',     labelAr: 'تفويض الموافقات',         icon: GitBranch,      route: '/configuration/workflows/delegations',   match: '/configuration/workflows/delegations' },
         ],
       },
     ],
@@ -333,8 +347,8 @@ export const WORKSPACE_NAV: WorkspaceConfig = [
   // 7 — Documents
   {
     id:       'documents',
-    labelEn:  'Documents',
-    labelAr:  'المستندات',
+    labelEn:  'Employee Letters',
+    labelAr: 'خطابات الموظفين',
     icon:     FileText,
     shortcut: '⌘7',
     nav: [
@@ -356,11 +370,28 @@ export const WORKSPACE_NAV: WorkspaceConfig = [
     nav: [
       {
         items: [
-          { id: 'all-reports',       labelEn: 'All Reports',       labelAr: 'جميع التقارير',   icon: BarChart3,  route: '/reports' },
+          { id: 'all-reports',       labelEn: 'Report Library',       labelAr: 'مكتبة التقارير',   icon: BarChart3,  route: '/reports' },
+        ],
+      },
+      {
+        label: 'Employee Records',
+        labelAr: 'سجلات الموظفين',
+        items: [
           { id: 'employee-history',  labelEn: 'Employee History',  labelAr: 'سجل الموظف',       icon: Clock,      route: '/reports/employee-history' },
+        ],
+      },
+      {
+        label: 'Workforce Changes',
+        labelAr: 'تغيرات القوى العاملة',
+        items: [
           { id: 'employee-movement', labelEn: 'Employee Movement', labelAr: 'حركة الموظفين',    icon: BarChart3,  route: '/reports/employee-movement' },
+        ],
+      },
+      {
+        label: 'Benefits',
+        labelAr: 'المزايا',
+        items: [
           { id: 'insurance-reports', labelEn: 'Insurance Reports', labelAr: 'تقارير التأمين', icon: HeartPulse, route: '/reports/insurance' },
-          { id: 'pending-changes',   labelEn: 'Pending Future Changes', labelAr: 'التغييرات المستقبلية المعلقة', icon: CalendarClock, route: '/pending-changes', isNew: true },
         ],
       },
     ],
@@ -369,8 +400,8 @@ export const WORKSPACE_NAV: WorkspaceConfig = [
   // 9 — AI Assistant (ARIA)
   {
     id:       'ai',
-    labelEn:  'AI Assistant',
-    labelAr:  'المساعد الذكي',
+    labelEn:  'Ask ARIA',
+    labelAr: 'اسأل آريا',
     icon:     Bot,
     shortcut: '⌘9',
     nav: [
@@ -391,13 +422,31 @@ export const WORKSPACE_NAV: WorkspaceConfig = [
     shortcut: '⌘0',
     nav: [
       {
-        label:   'Configuration',
-        labelAr: 'الإعدادات',
         items: [
-          { id: 'settings',             labelEn: 'Settings',             labelAr: 'الإعدادات',          icon: Settings2,  route: '/settings',                  match: '/settings' },
-          { id: 'communication',        labelEn: 'Communication Settings', labelAr: 'إعدادات الاتصالات', icon: Mail,      route: '/settings/communication',    match: '/settings/communication', isNew: true },
-          { id: 'company-branding', labelEn: 'Company Branding', labelAr: 'هوية الشركة', icon: Settings2, route: '/settings/branding', superAdminOnly: true },
+          { id: 'settings',             labelEn: 'Administration Overview',             labelAr: 'نظرة عامة على الإدارة',          icon: Settings2,  route: '/settings',                  match: '/settings' },
+        ],
+      },
+      {
+        label: 'Users & Access',
+        labelAr: 'المستخدمون والوصول',
+        items: [
+          { id: 'users-roles', labelEn: 'Users & Roles', labelAr: 'المستخدمون والصلاحيات', icon: ShieldCheck, route: '/users' },
+          { id: 'role-permissions', labelEn: 'Role Permissions', labelAr: 'صلاحيات الأدوار', route: '/settings/permissions', superAdminOnly: true },
           { id: 'feature-permissions',  labelEn: 'Feature Permissions',  labelAr: 'صلاحيات الميزات',   icon: Lock,       route: '/access/feature-permissions', isNew: true, superAdminOnly: true },
+        ],
+      },
+      {
+        label: 'Branding & Appearance',
+        labelAr: 'الهوية والمظهر',
+        items: [
+          { id: 'company-branding', labelEn: 'Company Branding', labelAr: 'هوية الشركة', icon: Settings2, route: '/settings/branding', superAdminOnly: true },
+        ],
+      },
+      {
+        label: 'Communications',
+        labelAr: 'الاتصالات',
+        items: [
+          { id: 'communication',        labelEn: 'Communication Settings', labelAr: 'إعدادات الاتصالات', icon: Mail,      route: '/settings/communication',    match: '/settings/communication', isNew: true },
         ],
       },
     ],
@@ -406,28 +455,18 @@ export const WORKSPACE_NAV: WorkspaceConfig = [
   // 11 — Enterprise Data Hub (SUPER_ADMIN only)
   {
     id:             'dataops',
-    labelEn:        'Enterprise Data Hub',
-    labelAr:        'مركز بيانات المؤسسة',
+    labelEn:        'Data Tools',
+    labelAr:        'أدوات البيانات',
     icon:           Database,
     superAdminOnly: true,
     nav: [
       {
         items: [
-          { id: 'console', labelEn: 'Console', labelAr: 'وحدة التحكم', icon: Database, route: '/admin/dataops', match: '/admin/dataops', isNew: true },
+          { id: 'console', labelEn: 'Data Explorer', labelAr: 'مستكشف البيانات', icon: Database, route: '/admin/dataops', match: '/admin/dataops', isNew: true },
+          { id: 'migration-link', labelEn: 'Data Migration', labelAr: 'ترحيل البيانات', icon: Upload, route: '/admin/migration' },
         ],
       },
     ],
   },
 
-  // 12 — Enterprise Data Migration Factory (SUPER_ADMIN only). Append-only; never add to admin-nav.ts.
-  {
-    id:             'migration',
-    labelEn:        'Enterprise Data Migration Factory',
-    labelAr:        'مصنع ترحيل بيانات المؤسسة',
-    icon:           Upload,
-    route:          '/admin/migration',
-    match:          '/admin/migration',
-    superAdminOnly: true,
-    nav: [],
-  },
 ]

@@ -11,7 +11,7 @@ import {
 } from '@/drizzle/schema'
 import { visibleAdminGroups } from '@/config/admin-landing'
 
-export const metadata = { title: 'Administration' }
+export const metadata = { title: 'Administration Overview' }
 
 /**
  * Administration landing (Option C1) — simplified, grouped, role-aware.
@@ -63,7 +63,7 @@ export default async function SettingsHubPage() {
         marginRight: 0,
         marginLeft: 0,
         marginBottom: 6, lineHeight: 1.2 }}>
-          {isSuperAdmin ? 'System & HR Configuration' : 'HR Configuration'}
+          Administration Overview
         </PageTitle>
         <p style={{ fontSize: 'var(--text-body)', color: 'var(--ink-2)', margin: 0, lineHeight: 1.55 }}>
           {isSuperAdmin

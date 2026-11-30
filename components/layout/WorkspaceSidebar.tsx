@@ -62,16 +62,15 @@ export function WorkspaceSidebar({ role, locale, userName, initials, photoUrl, b
         const liveItems = visibleGroups.flatMap(group => group.items).filter(item => !item.comingSoon)
         const Icon = workspace.icon
         const open = !compact && (expanded === workspace.id || (expanded === null && activeId === workspace.id))
-        const direct = liveItems.length === 1
-        const firstRoute = workspace.nav.flatMap(group => group.items).find(item => !item.comingSoon)?.route ?? workspace.route ?? '#'
+        const directRoute = workspace.route ?? (liveItems.length === 1 ? liveItems[0].route : undefined)
         return <div key={workspace.id} className="unified-group">
-          {direct && !compact ? <Link className="unified-group-toggle" href={firstRoute} aria-current={activeId === workspace.id ? 'page' : undefined}>
-            <Icon size={18} aria-hidden /><span>{label}</span>
+          {directRoute ? <Link className="unified-group-toggle" href={directRoute} aria-label={compact ? label : undefined} title={compact ? label : undefined} aria-current={activeId === workspace.id ? 'page' : undefined}>
+            <Icon size={18} aria-hidden />{!compact && <span>{label}</span>}
           </Link> : <button type="button" className="unified-group-toggle" data-active={activeId === workspace.id || undefined} aria-expanded={open} aria-controls={`workspace-${workspace.id}`} aria-label={label} title={compact ? label : undefined}
             onClick={() => { if (compact) setCompact(false); setExpanded(open ? '' : workspace.id) }}>
             <Icon size={18} aria-hidden />{!compact && <><span>{label}</span><ChevronDown size={14} aria-hidden style={{ transform: open ? 'rotate(180deg)' : undefined }} /></>}
           </button>}
-          <div id={`workspace-${workspace.id}`} hidden={!open || direct} className="unified-children">
+          <div id={`workspace-${workspace.id}`} hidden={!open || Boolean(directRoute)} className="unified-children">
             {visibleGroups.map((group, index) => <div key={index}>
               {group.label && <p className="unified-section">{pickLabel(group, locale)}</p>}
               {group.items.map(item => item.comingSoon ? <span key={item.id} className="unified-link" aria-disabled="true">{pickLabel(item, locale)}</span> :

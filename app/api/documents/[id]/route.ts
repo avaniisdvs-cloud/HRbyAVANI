@@ -22,18 +22,20 @@
 import { NextRequest, NextResponse } from 'next/server'
 import * as fs   from 'fs'
 import * as path from 'path'
-import { eq, and, sql } from 'drizzle-orm'
+import { eq, and, exists, or, sql } from 'drizzle-orm'
 import { auth } from '@/lib/auth'
 import { db } from '@/lib/db'
-import { personDocuments, documentFiles } from '@/drizzle/schema'
+import { personDocuments, documentFiles, legalEntities } from '@/drizzle/schema'
 import { TENANT_ID } from '@/lib/constants'
 import { writeAuditLog } from '@/lib/audit'
+import { resolveScopedActor, scopedEntityFilter, type ScopedActor } from '@/lib/multi-country/access'
 import { getStorageProvider, isLocalStorageActive, isPostgresStorageActive, getStorageUIState } from '@/lib/storage'
 import { rateLimit, rateLimitKey, clientIp, RATE_LIMITS } from '@/lib/rate-limit'
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
 type AuditActor = {
+  tenantId?:       string
   id:            string
   name:          string
   role:          string
@@ -50,6 +52,7 @@ async function auditAccess(
   failureReason?: string,
 ) {
   await writeAuditLog({
+    tenantId:      actor.tenantId,
     actorId:       actor.id,
     actorName:     actor.name,
     actorRole:     actor.role,
@@ -68,14 +71,14 @@ async function auditAccess(
 }
 
 /** Fire-and-forget download counter + last_viewed_at update. */
-function trackAccess(documentId: string, mode: string) {
+function trackAccess(documentId: string, tenantId: string, mode: string) {
   db.update(personDocuments)
     .set({
       downloadCount:    sql`${personDocuments.downloadCount} + 1`,
       lastViewedAt:     new Date(),
       ...(mode === 'download' ? { lastDownloadedAt: new Date() } : {}),
     })
-    .where(eq(personDocuments.id, documentId))
+    .where(and(eq(personDocuments.id, documentId), eq(personDocuments.tenantId, tenantId)))
     .catch(() => undefined)
 }
 
@@ -171,6 +174,27 @@ export async function GET(
     )
   }
 
+  const scopedAccess = process.env.ENABLE_MULTI_COUNTRY_SCOPED_ACCESS === 'true'
+  let scopedActor: ScopedActor | null = null
+  try {
+    scopedActor = scopedAccess ? await resolveScopedActor(session.user) : null
+  } catch {
+    return errorResponse('Service Unavailable', 'Failed to check document access.', 'DB_ERROR', 503)
+  }
+  if (scopedAccess && !scopedActor) {
+    return errorResponse('Access Denied', 'You do not have permission to access this document.', 'UNAUTHORIZED', 403)
+  }
+  if (scopedActor) Object.assign(actor, scopedActor)
+  const tenantId = actor.tenantId ?? TENANT_ID
+
+  // BR-MC-02: ordinary self-service files and authorised HR files use the same tenant filter.
+  const documentScope = scopedActor && or(
+    and(eq(personDocuments.personId, scopedActor.personId), eq(personDocuments.hrOnlyVisibility, false)),
+    exists(db.select({ id: legalEntities.id }).from(legalEntities).where(and(
+      eq(legalEntities.id, personDocuments.legalEntityId), scopedEntityFilter(scopedActor, 'workerDirectory'),
+    ))),
+  )
+
   // ── 2. DB lookup ─────────────────────────────────────────────────────────
   let row: {
     id: string; personId: string; legalEntityId: string;
@@ -192,7 +216,8 @@ export async function GET(
       .from(personDocuments)
       .where(and(
         eq(personDocuments.id, documentId),
-        eq(personDocuments.tenantId, TENANT_ID),
+        eq(personDocuments.tenantId, tenantId),
+        documentScope ?? undefined,
       ))
       .limit(1)
     row = found ?? null
@@ -208,7 +233,7 @@ export async function GET(
   const entityId = row.legalEntityId
 
   // ── 3. Access control ────────────────────────────────────────────────────
-  if (actor.role === 'EMPLOYEE') {
+  if (!scopedActor && actor.role === 'EMPLOYEE') {
     if (rawUser.personId !== row.personId) {
       await auditAccess(actor, documentId, entityId, sourcePage, mode, false, 'UNAUTHORIZED')
       return errorResponse('Access Denied', 'You do not have permission to access this document.', 'UNAUTHORIZED', 403)
@@ -217,7 +242,7 @@ export async function GET(
       await auditAccess(actor, documentId, entityId, sourcePage, mode, false, 'UNAUTHORIZED')
       return errorResponse('Access Denied', 'You do not have permission to access this document.', 'UNAUTHORIZED', 403)
     }
-  } else if (actor.role !== 'SUPER_ADMIN') {
+  } else if (!scopedActor && actor.role !== 'SUPER_ADMIN') {
     const isSelfDoc = rawUser.personId === row.personId
     if (!isSelfDoc && actor.legalEntityId !== row.legalEntityId) {
       await auditAccess(actor, documentId, entityId, sourcePage, mode, false, 'UNAUTHORIZED')
@@ -245,7 +270,10 @@ export async function GET(
       const [found] = await db
         .select({ fileData: documentFiles.fileData, mimeType: documentFiles.mimeType })
         .from(documentFiles)
-        .where(eq(documentFiles.storageKey, row.storageKey))
+        .where(and(
+          eq(documentFiles.storageKey, row.storageKey),
+          scopedActor ? eq(documentFiles.tenantId, tenantId) : undefined,
+        ))
         .limit(1)
       fileRow = found ? { fileData: Buffer.from(found.fileData), mimeType: found.mimeType } : null
     } catch {
@@ -263,7 +291,7 @@ export async function GET(
     }
 
     await auditAccess(actor, documentId, entityId, sourcePage, mode, true)
-    trackAccess(documentId, mode)
+    trackAccess(documentId, tenantId, mode)
     // Wrap in Uint8Array — a clean BodyInit regardless of the Buffer<ArrayBufferLike> type.
     const body = new Uint8Array(fileRow.fileData)
     return new NextResponse(body, {
@@ -285,7 +313,7 @@ export async function GET(
 
     if (fs.existsSync(publicDest)) {
       await auditAccess(actor, documentId, entityId, sourcePage, mode, true)
-      trackAccess(documentId, mode)
+      trackAccess(documentId, tenantId, mode)
       // Redirect to static Next.js-served path; browser handles Content-Type
       return NextResponse.redirect(new URL(`/uploads/${row.storageKey}`, request.url), 302)
     }
@@ -293,7 +321,7 @@ export async function GET(
     if (fs.existsSync(tmpDest)) {
       // Stream from /tmp — the only way to serve ephemeral Vercel files
       await auditAccess(actor, documentId, entityId, sourcePage, mode, true)
-      trackAccess(documentId, mode)
+      trackAccess(documentId, tenantId, mode)
       const fileData = fs.readFileSync(tmpDest)
       return new NextResponse(fileData, {
         status:  200,
@@ -344,6 +372,6 @@ export async function GET(
   }
 
   await auditAccess(actor, documentId, entityId, sourcePage, mode, true)
-  trackAccess(documentId, mode)
+  trackAccess(documentId, tenantId, mode)
   return NextResponse.redirect(signedUrl, 302)
 }

@@ -7,14 +7,18 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { drizzle } from 'drizzle-orm/postgres-js'
 import postgres from 'postgres'
 import { eq } from 'drizzle-orm'
+import { NextRequest } from 'next/server'
 import * as schema from '@/drizzle/schema'
 import type { SessionUser } from '@/lib/auth'
 import { TENANT_ID } from '@/lib/constants'
 import { demoCompensation, demoEmployers, demoWorkers } from '../fixtures/multi-country'
 
-const { fixtureDb } = vi.hoisted(() => ({ fixtureDb: { current: undefined as ReturnType<typeof drizzle> | undefined } }))
+const { fixtureDb, session } = vi.hoisted(() => ({
+  fixtureDb: { current: undefined as ReturnType<typeof drizzle> | undefined },
+  session: { user: null as SessionUser | null },
+}))
 vi.mock('@/lib/db', () => ({ db: fixtureDb.current }))
-vi.mock('@/lib/auth', () => ({ requireRole: vi.fn() }))
+vi.mock('@/lib/auth', () => ({ requireRole: vi.fn(), auth: async () => ({ user: session.user }) }))
 
 const baseline = process.env.MC01_SCHEMA_BASELINE
 const runtime = process.env.MC01_PGLITE_RUNTIME
@@ -290,4 +294,85 @@ describe.skipIf(!baseline || !runtime)('MC-01 isolated PostgreSQL rehearsal', ()
     const primaryOnly = (await access.resolveScopedActor(ungranted))!
     expect((await access.listScopedEntities(primaryOnly, 'setup')).map(row => row.id)).toEqual([id('AE')])
   }, 15_000)
+
+  it('MC-02 applies membership and role scope to global people search when enabled', async () => {
+    const { GET } = await import('@/app/api/search/route')
+    const search = async (user: SessionUser | null, q: string) => {
+      session.user = user
+      const response = await GET(new NextRequest(`http://localhost/api/search?q=${q}`))
+      return { status: response.status, results: await response.json() }
+    }
+    const [entity] = await db.select().from(schema.userAccounts).where(eq(schema.userAccounts.primaryEmail, 'ae-local.hr_admin@example.invalid'))
+    const entityHr = {
+      id: entity.id, name: 'Synthetic HR', email: entity.primaryEmail, role: entity.avaniisRole,
+      personId: entity.personId, legalEntityId: entity.primaryEntityId,
+    }
+    const payroll = await user('PAYROLL_ADMIN', 'AE', 'ae-manager')
+    const employee = await user('EMPLOYEE', 'AE', 'ae-cross')
+    const other = await user('EMPLOYEE', 'OTHER', 'other-worker', { tenantId: otherTenant })
+    try {
+      vi.stubEnv('ENABLE_MULTI_COUNTRY_SCOPED_ACCESS', 'true')
+      expect(await search(null, 'in-cross')).toMatchObject({ status: 401 })
+      expect(await search({ ...entityHr, role: 'SUPER_ADMIN' }, 'in-cross')).toMatchObject({ status: 403 })
+      expect(await search(entityHr, 'in-cross')).toEqual({ status: 200, results: [] })
+      expect((await search(entityHr, 'ae-cross')).results).toMatchObject([{ personNumber: 'ae-cross' }])
+      expect(await search(entityHr, 'other-worker')).toEqual({ status: 200, results: [] })
+      expect(await search(payroll, 'ae-cross')).toEqual({ status: 200, results: [] })
+      expect(await search(employee, 'ae-local')).toEqual({ status: 200, results: [] })
+      expect((await search(employee, 'ae-cross')).results).toMatchObject([{ personNumber: 'ae-cross' }])
+      expect(await search(other, 'ae-cross')).toEqual({ status: 200, results: [] })
+      expect((await search(other, 'other-worker')).results).toMatchObject([{ personNumber: 'other-worker' }])
+
+      vi.stubEnv('ENABLE_MULTI_COUNTRY_SCOPED_ACCESS', 'false')
+      expect((await search(entityHr, 'in-cross')).results).toMatchObject([{ personNumber: 'in-cross' }])
+    } finally {
+      vi.unstubAllEnvs()
+      session.user = null
+    }
+  })
+
+
+  it('MC-02 scopes direct document reads and checks the tenant that owns the file bytes', async () => {
+    const { GET } = await import('@/app/api/documents/[id]/route')
+    const [hr, manager] = await db.select().from(schema.userAccounts).where(eq(schema.userAccounts.primaryEntityId, id('AE')))
+      .then(accounts => ['HR_ADMIN', 'MANAGER'].map(role => accounts.find(account => account.avaniisRole === role)!))
+    const createDocument = async (key: string, employer: string, owner: string, hrOnlyVisibility: boolean, fileTenant = TENANT_ID) => {
+      const [document] = await db.insert(schema.personDocuments).values({
+        ...audit, tenantId: TENANT_ID, personId: id(owner), legalEntityId: id(employer), documentType: 'TEST',
+        documentTitle: 'Synthetic access test', storageKey: key, hrOnlyVisibility,
+      }).returning()
+      await db.insert(schema.documentFiles).values({
+        tenantId: fileTenant, storageKey: key, mimeType: 'text/plain', fileSizeBytes: 4, fileData: Buffer.from('test'),
+      })
+      return document.id
+    }
+    const own = await createDocument('scope-own', 'AE', 'ae-manager', false)
+    const restricted = await createDocument('scope-hr', 'AE', 'ae-manager', true)
+    const india = await createDocument('scope-in', 'IN', 'in-manager', false)
+    const foreignBytes = await createDocument('scope-foreign', 'AE', 'ae-manager', false, otherTenant)
+    const fetchDocument = async (account: typeof hr, documentId: string) => {
+      session.user = {
+        id: account.id, name: 'Synthetic', email: account.primaryEmail, role: account.avaniisRole,
+        personId: account.personId, legalEntityId: account.primaryEntityId,
+      }
+      return GET(new NextRequest(`http://localhost/api/documents/${documentId}`), { params: Promise.resolve({ id: documentId }) })
+    }
+
+    try {
+      vi.stubEnv('DOCUMENT_STORAGE_PROVIDER', 'postgres')
+      vi.stubEnv('ENABLE_MULTI_COUNTRY_SCOPED_ACCESS', 'true')
+      expect(await (await fetchDocument(manager, own)).text()).toBe('test')
+      expect((await fetchDocument(manager, restricted)).status).toBe(404)
+      expect((await fetchDocument(hr, restricted)).status).toBe(200)
+      expect((await fetchDocument(hr, india)).status).toBe(404)
+      expect((await fetchDocument(hr, foreignBytes)).status).toBe(404)
+
+      vi.stubEnv('ENABLE_MULTI_COUNTRY_SCOPED_ACCESS', 'false')
+      expect((await fetchDocument(manager, restricted)).status).toBe(200)
+    } finally {
+      vi.unstubAllEnvs()
+      session.user = null
+    }
+  })
+
 })

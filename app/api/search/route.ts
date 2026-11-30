@@ -14,9 +14,10 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { auth }    from '@/lib/auth'
 import { db }      from '@/lib/db'
-import { persons, workerAssignments, jobs } from '@/drizzle/schema'
-import { and, eq, or, ilike }              from 'drizzle-orm'
-import { TENANT_ID }                       from '@/lib/constants'
+import { jobs, legalEntities, persons, workerAssignments } from '@/drizzle/schema'
+import { and, eq, exists, ilike, or } from 'drizzle-orm'
+import { TENANT_ID } from '@/lib/constants'
+import { resolveScopedActor, scopedEntityFilter } from '@/lib/multi-country/access'
 
 export interface SearchResult {
   id:          string
@@ -43,6 +44,18 @@ export async function GET(req: NextRequest) {
   const pattern = `%${q}%`
 
   try {
+    const scopedAccess = process.env.ENABLE_MULTI_COUNTRY_SCOPED_ACCESS === 'true'
+    const actor = scopedAccess ? await resolveScopedActor(session.user) : null
+    if (scopedAccess && !actor) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+
+    const tenantId = actor?.tenantId ?? TENANT_ID
+    // BR-MC-02: global directory results follow entity grants. Managers and employees can find themselves.
+    const directoryScope = actor && (actor.template === 'manager' || actor.template === 'employee'
+      ? eq(persons.id, actor.personId)
+      : exists(db.select({ id: legalEntities.id }).from(legalEntities).where(and(
+        eq(legalEntities.id, persons.legalEntityId), scopedEntityFilter(actor, 'workerDirectory'),
+      ))))
+
     const rows = await db
       .select({
         id:           persons.id,
@@ -57,14 +70,18 @@ export async function GET(req: NextRequest) {
         workerAssignments,
         and(
           eq(workerAssignments.personId,  persons.id),
-          eq(workerAssignments.tenantId,  TENANT_ID),
+          eq(workerAssignments.tenantId,  tenantId),
           eq(workerAssignments.isCurrent, true),
         ),
       )
-      .leftJoin(jobs, eq(jobs.id, workerAssignments.jobId))
+      .leftJoin(jobs, and(
+        eq(jobs.id, workerAssignments.jobId),
+        actor ? eq(jobs.tenantId, tenantId) : undefined,
+      ))
       .where(
         and(
-          eq(persons.tenantId, TENANT_ID),
+          eq(persons.tenantId, tenantId),
+          directoryScope ?? undefined,
           eq(persons.isActive, true),
           or(
             ilike(persons.fullNameEn,   pattern),

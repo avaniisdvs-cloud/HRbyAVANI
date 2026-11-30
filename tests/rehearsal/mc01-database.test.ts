@@ -6,6 +6,7 @@ import { createRequire } from 'node:module'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { drizzle } from 'drizzle-orm/postgres-js'
 import postgres from 'postgres'
+import { eq } from 'drizzle-orm'
 import * as schema from '@/drizzle/schema'
 import type { SessionUser } from '@/lib/auth'
 import { TENANT_ID } from '@/lib/constants'
@@ -36,6 +37,7 @@ describe.skipIf(!baseline || !runtime)('MC-01 isolated PostgreSQL rehearsal', ()
   let client: ReturnType<typeof postgres>
   let db: ReturnType<typeof drizzle>
   let drafts: typeof import('@/lib/multi-country/drafts')
+  let access: typeof import('@/lib/multi-country/access')
 
   beforeAll(async () => {
     // The runtime is loaded only for this opt-in rehearsal. It receives no URL or data directory.
@@ -91,7 +93,7 @@ describe.skipIf(!baseline || !runtime)('MC-01 isolated PostgreSQL rehearsal', ()
         const tenantId = worker.employer === 'OTHER' ? otherTenant : TENANT_ID
         const legalEntityId = id(worker.employer)
         const [person] = await tx.insert(schema.persons).values({
-          ...audit, tenantId, legalEntityId, personNumber: worker.id, firstNameEn: 'Synthetic',
+          ...audit, tenantId, legalEntityId, personNumber: worker.id, firstNameEn: 'Synthetic', fullNameEn: `Synthetic ${worker.id}`,
           lastNameEn: worker.id, fullNameAr: 'موظف تجريبي', dateOfBirth: '1990-01-01',
           gender: 'NOT_SPECIFIED', nationalityCode: 'IND', nationalityCategory: 'EXPAT',
           employmentType: 'FULL_TIME', hireDate: '2026-01-01',
@@ -115,7 +117,7 @@ describe.skipIf(!baseline || !runtime)('MC-01 isolated PostgreSQL rehearsal', ()
         })
       }
     })
-    drafts = await import('@/lib/multi-country/drafts')
+    ;[drafts, access] = await Promise.all([import('@/lib/multi-country/drafts'), import('@/lib/multi-country/access')])
   }, 30_000)
 
   afterAll(async () => {
@@ -125,10 +127,14 @@ describe.skipIf(!baseline || !runtime)('MC-01 isolated PostgreSQL rehearsal', ()
     if (directory) await rmdir(directory)
   })
 
-  async function user(role: string, employer: string, worker: string, tenantId = TENANT_ID): Promise<SessionUser> {
-    const email = `${worker}@example.invalid`
+  async function user(role: string, employer: string, worker: string, options: {
+    tenantId?: string; grants?: string[]; active?: boolean
+  } = {}): Promise<SessionUser> {
+    const { tenantId = TENANT_ID, grants = [], active = true } = options
+    const email = `${worker}.${role.toLowerCase()}@example.invalid`
     const [account] = await db.insert(schema.userAccounts).values({
-      ...audit, tenantId, personId: id(worker), primaryEntityId: id(employer), primaryEmail: email, avaniisRole: role,
+      ...audit, tenantId, personId: id(worker), primaryEntityId: id(employer), primaryEmail: email,
+      avaniisRole: role, allowedEntityIds: grants, isActive: active,
     }).returning()
     return { id: account.id, name: 'Synthetic HR', email, role, legalEntityId: id(employer), personId: id(worker) }
   }
@@ -160,11 +166,14 @@ describe.skipIf(!baseline || !runtime)('MC-01 isolated PostgreSQL rehearsal', ()
     await memory.exec(migration)
     expect(await baselineRows()).toEqual(before)
 
-    const groupSession = await user('HR_DIRECTOR', 'AE', 'ae-manager')
+    const groupSession = await user('HR_DIRECTOR', 'AE', 'ae-manager', { grants: [id('IN'), id('OTHER')] })
     const groupHr = await drafts.requireSetupDraftActor(groupSession)
     const uaeHr = await drafts.requireSetupDraftActor(await user('HR_ADMIN', 'AE', 'ae-local'))
-    const otherSession = await user('HR_DIRECTOR', 'OTHER', 'other-worker', otherTenant)
-    await expect(drafts.requireSetupDraftActor(otherSession)).rejects.toThrow('FORBIDDEN')
+    const otherSession = await user('HR_DIRECTOR', 'OTHER', 'other-worker', { tenantId: otherTenant, grants: [id('AE')] })
+    const otherHr = await drafts.requireSetupDraftActor(otherSession)
+    expect((await drafts.listSetupEmployers(otherHr)).map(item => item.id)).toEqual([id('OTHER')])
+    expect(await drafts.readSetupDraft(otherHr, id('AE'))).toBeNull()
+    expect(await drafts.saveSetupDraft(otherHr, form())).toBe('forbidden')
     await expect(drafts.requireSetupDraftActor({ ...groupSession, role: 'SUPER_ADMIN' })).rejects.toThrow('FORBIDDEN')
     expect((await drafts.listSetupEmployers(groupHr)).map(item => item.id)).toEqual([id('AE'), id('IN')])
     expect((await drafts.listSetupEmployers(uaeHr)).map(item => item.id)).toEqual([id('AE')])
@@ -217,6 +226,68 @@ describe.skipIf(!baseline || !runtime)('MC-01 isolated PostgreSQL rehearsal', ()
     const uaePreview = await drafts.readSetupDraft(uaeHr, id('AE'))
     expect(uaePreview?.draft?.settings.currency).toBe('AED')
     expect(uaePreview?.affected.map(worker => worker.number)).toEqual(['ae-cross', 'ae-local', 'ae-manager'])
+    const otherDraft = new FormData()
+    for (const [key, value] of uaeDraft.entries()) otherDraft.set(key, value)
+    otherDraft.set('entityId', id('OTHER'))
+    otherDraft.set(`subdivision:${id('OTHER:Dubai')}`, 'Dubai')
+    otherDraft.set(`timezone:${id('OTHER:Dubai')}`, 'Asia/Dubai')
+    expect(await drafts.saveSetupDraft(otherHr, otherDraft)).toBe('saved')
+    expect((await drafts.readSetupDraft(otherHr, id('OTHER')))?.affected.map(worker => worker.number))
+      .toEqual(['other-worker'])
+    expect(await drafts.readSetupDraft(groupHr, id('OTHER'))).toBeNull()
+    expect(await db.select().from(schema.auditLog).where(eq(schema.auditLog.tenantId, otherTenant)))
+      .toMatchObject([{ resourceId: id('OTHER'), tenantId: otherTenant }])
     expect(await baselineRows()).toEqual(before)
   }, 30_000)
+
+  it('MC-02 resolves account scope and limits previews by tenant, employer, and role', async () => {
+    const group = await user('HR_DIRECTOR', 'IN', 'in-manager', { grants: [id('AE'), id('OTHER')] })
+    const entityHr = await user('HR_ADMIN', 'IN', 'in-local', { grants: [id('AE')] })
+    const uaeManager = await user('MANAGER', 'AE', 'ae-manager', { grants: [id('IN')] })
+    const indiaManager = await user('MANAGER', 'IN', 'in-manager')
+    const payroll = await user('PAYROLL_ADMIN', 'IN', 'in-local', { grants: [id('AE'), id('OTHER')] })
+    const employee = await user('EMPLOYEE', 'AE', 'ae-local')
+    const deactivated = await user('EMPLOYEE', 'IN', 'in-local', { active: false })
+    const crossTenantAccount = await user('MANAGER', 'OTHER', 'in-cross', { tenantId: otherTenant })
+    const other = await user('MANAGER', 'OTHER', 'other-worker', { tenantId: otherTenant })
+
+    await expect(access.resolveScopedActor(deactivated)).resolves.toBeNull()
+    await expect(access.resolveScopedActor(crossTenantAccount)).resolves.toBeNull()
+    await expect(access.resolveScopedActor({ ...employee, legalEntityId: id('IN') })).resolves.toBeNull()
+    await expect(access.resolveScopedActor({ ...employee, personId: id('ae-manager') })).resolves.toBeNull()
+
+    const groupActor = (await access.resolveScopedActor(group))!
+    const entityActor = (await access.resolveScopedActor(entityHr))!
+    const payrollActor = (await access.resolveScopedActor(payroll))!
+    const employeeActor = (await access.resolveScopedActor(employee))!
+    const managerActor = (await access.resolveScopedActor(uaeManager))!
+    expect((await access.listScopedEntities(groupActor, 'setup')).map(row => row.id)).toEqual([id('AE'), id('IN')])
+    expect((await access.listScopedEntities(entityActor, 'setup')).map(row => row.id)).toEqual([id('IN')])
+    expect((await access.listScopedEntities(payrollActor, 'payrollMetadata')).map(row => row.id)).toEqual([id('AE'), id('IN')])
+    expect(await access.listScopedEntities(payrollActor, 'setup')).toEqual([])
+    expect(await access.listScopedEntities(payrollActor, 'workerDirectory')).toEqual([])
+    expect(await access.listScopedEntities(employeeActor, 'workerDirectory')).toEqual([])
+    expect(await access.listScopedEntities(managerActor, 'workerDirectory')).toEqual([])
+    expect(await access.listScopePreviewAccounts(employeeActor)).toEqual([])
+
+    const date = '2026-11-30'
+    expect(await access.readScopePreview(groupActor, uaeManager.id, date)).toEqual({
+      template: 'manager', employers: [], directReportCount: 2,
+    })
+    expect(await access.readScopePreview(groupActor, indiaManager.id, date)).toEqual({
+      template: 'manager', employers: [], directReportCount: 2,
+    })
+    expect(await access.readScopePreview(groupActor, indiaManager.id, '2026-07-01')).toMatchObject({ directReportCount: 1 })
+    expect(await access.readScopePreview(entityActor, indiaManager.id, date)).toMatchObject({ directReportCount: 1 })
+    expect(await access.readScopePreview(entityActor, uaeManager.id, date)).toBeNull()
+    expect(await access.readScopePreview(groupActor, other.id, date)).toBeNull()
+    expect(await access.readScopePreview(groupActor, deactivated.id, date)).toBeNull()
+    expect(await access.readScopePreview(employeeActor, employee.id, date)).toBeNull()
+    expect((await access.listScopePreviewAccounts(groupActor)).map(account => account.id))
+      .not.toContain(other.id)
+
+    const ungranted = await user('HR_DIRECTOR', 'AE', 'ae-local')
+    const primaryOnly = (await access.resolveScopedActor(ungranted))!
+    expect((await access.listScopedEntities(primaryOnly, 'setup')).map(row => row.id)).toEqual([id('AE')])
+  }, 15_000)
 })

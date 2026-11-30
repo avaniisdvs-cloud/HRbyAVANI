@@ -31,6 +31,7 @@ export default async function SetupCenter({ searchParams }: {
             {option.label[locale]}
           </Link>
         ))}
+        {draftsEnabled && <Link href="/settings/setup/access">{ar ? 'معاينة الصلاحيات' : 'Access preview'}</Link>}
       </nav>
       {profile && (
         <section aria-labelledby="country-preview" style={{ marginBlockStart: 24, padding: 24, background: 'var(--card)', border: '1px solid var(--border)', borderRadius: 12 }}>

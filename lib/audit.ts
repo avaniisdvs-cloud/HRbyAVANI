@@ -15,6 +15,7 @@ import type { ActionMode } from '@/lib/action-mode'
 type DbExecutor = Pick<typeof db, 'insert'>
 
 export interface AuditEvent {
+  tenantId?:     string
   actorId:       string
   actorName:     string
   actorRole:     string
@@ -41,7 +42,7 @@ export async function writeAuditLog(
   executor: DbExecutor = db,
 ): Promise<void> {
   await executor.insert(auditLog).values({
-    tenantId:      TENANT_ID,
+    tenantId:      event.tenantId ?? TENANT_ID,
     actorId:       event.actorId,
     actorName:     event.actorName,
     actorRole:     event.actorRole,

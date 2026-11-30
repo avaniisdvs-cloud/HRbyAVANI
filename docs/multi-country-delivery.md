@@ -8,8 +8,8 @@ Deliver one HR workspace per customer group with local employment, policies and 
 
 | ID | Traceable requirements | Gate | Status |
 |---|---|---|---|
-| MC-01 | 01a guided country/entity/worksite setup; 01b stable IDs and additive entity context; 01c activation preview and migration dry run | HR can preview India and UAE without code; persisted setup and UAE parity proven against isolated DB before activation | 01a–01c draft flow implemented; isolated migration rehearsal and UAE baseline passed; Preview acceptance pending |
-| MC-02 | 02a trusted tenant resolution; 02b Group HR/Entity HR/Payroll/Manager/Employee templates and scope previews; 02c privilege-denial coverage | Two tenants isolated across data surfaces, cross-entity rights limited to duties | Pending |
+| MC-01 | 01a guided country/entity/worksite setup; 01b stable IDs and additive entity context; 01c activation preview and migration dry run | HR can preview India and UAE without code; persisted setup and UAE parity proven against isolated DB before activation | Draft and impact checks passed on 464542b; Preview acceptance recorded below |
+| MC-02 | 02a trusted tenant resolution; 02b Group HR/Entity HR/Payroll/Manager/Employee templates and scope previews; 02c privilege-denial coverage | Two tenants isolated across data surfaces, cross-entity rights limited to duties | Setup and access preview pass scoped checks; legacy surfaces still require verification |
 | MC-03 | 03a effective-dated sequential transfer; 03b employer vs host and service continuity; 03c concurrent jobs as separate capability | Transfer preserves past data and reporting; no overlapping versions within one assignment | Pending |
 | MC-04 | 04a reviewed jurisdiction templates; 04b typed policies and effective dates; 04c draft/review/publish, impact preview and compliance dashboard | No draft rule affects requests or pay; explain matched rule and jurisdiction | Pending |
 | MC-05 | 05a conditional profile fields; 05b documents and renewals; 05c sensitive field controls, retention and read audit | Appropriate forms and scope, no identifiers in logs, reports or prompts | Pending |
@@ -38,11 +38,12 @@ Use synthetic employers UAE and India, Dubai, Bengaluru and Pune sites, and a se
 
 ## MC-01 gate — draft configuration and impact preview
 
+- Source commit: `464542b` on `feat/multi-country-core-hr`. The production build passed in a detached worktree using disposable PostgreSQL 16.16 and Node 24.22.1.
 - Screen and action: `/settings/setup` lists legal employers in scope. HR Admin can edit their own employer. HR Director and Super Admin can edit employers in the existing customer tenant after an active account check. The same scope applies to the save action.
 - Saved settings: proposed effective date, employer jurisdiction, time zone and country currency, plus subdivision and time zone for each registered worksite. References use existing UUIDs. The impact preview uses assignments effective on the proposed date and lists worker numbers and worksites. Stale edits are rejected and successful saves are audited in the same transaction.
 - Database: `0068_multi_country_setup_drafts.sql` adds the draft table without backfilling legacy rows. The in-memory PostgreSQL rehearsal applied `0005`, `0063` and `0064` on the generated pre-change schema, loaded three employers, four worksites, seven workers and assignments, and two contractual compensation records. It applied `0068` twice, exercised both countries, validated tenant and entity denials and audit rollback, and compared operational rows before and after.
 - Tests: 194 passed across nine suites, including the database rehearsal. The UAE regression set includes effective dates, schedules, leave balances, payroll engine fixtures and access guards. No authenticated cross-country approval or payroll run was exercised.
-- Migration risk: clean replay of the historical journal failed at `0029_aria_login_settings.sql` with PostgreSQL `42703`, because `policy_settings.created_at` is absent from the journal's schema. The additive migration rehearsal used the repository schema and the relevant integrity migrations. Repeat upgrade checks against the isolated hosted database before Preview acceptance.
+- Migration risk: clean replay of the historical journal failed at `0029_aria_login_settings.sql` with PostgreSQL `42703`, because `policy_settings.created_at` is absent from the journal's schema. The additive migration rehearsal used the repository schema and the relevant integrity migrations. The dedicated hosted database was bootstrapped from that schema and the same integrity migrations.
 - Rollout: `ENABLE_MULTI_COUNTRY_SETUP_DRAFTS` defaults off. After applying `0068` to the isolated Preview database, enable it only for that Preview. Turning it off returns the Setup Center to the read-only country preview while preserving draft and audit history. Activation of country context waits for downstream access and policy gates.
 
 Reproduce the isolated rehearsal from the repository root:
@@ -54,3 +55,13 @@ pnpm exec drizzle-kit generate --dialect postgresql --schema ./drizzle/schema/in
 MC01_SCHEMA_BASELINE="$rehearsal_dir/baseline/0000_schema_baseline.sql" \
   MC01_PGLITE_RUNTIME="$rehearsal_dir" pnpm vitest run tests/rehearsal/mc01-database.test.ts
 ```
+
+
+## MC-02 work in progress — scoped Setup Center and access previews
+
+- Screens: `/settings/setup` and `/settings/setup/access`. Setup requires an active account that agrees with the authenticated person, role and primary entity. Tenant membership is resolved from the account and checked against the person and employer. HR Director uses explicitly assigned employers plus the primary employer. Entity HR remains scoped to the primary employer. Super Admin is tenant-scoped. Payroll, Manager and Employee previews show the corresponding limits without opening employer setup.
+- Access previews use the intersection of the viewer's employer scope and the selected account's scope. Manager previews count date-effective direct reports in the viewer's scope. The new queries do not authorize a workflow decision or disclose a worker profile. Draft audit rows use the resolved tenant.
+- Evidence: 195 cumulative tests in nine suites. The isolated database tests exercised active-account checks, stale role and person claims, disabled accounts, cross-tenant references in grants, an unrelated tenant's own draft, tenant audit attribution and dated direct-report previews in both countries. Scope preview data was limited to the HR viewer's own employer scope.
+- Dedicated infrastructure: `avaniis/avaniis-hr-multi-country-preview` is protected by Vercel Authentication and uses the new `avaniis-hr-mc-synthetic` Neon resource. Seed verification counted seven synthetic workers, four worksites, two compensation records and zero payroll runs.
+- Remaining gate: the shared application still contains legacy routes and background operations that assume the default tenant. The new Setup Center checks do not cover employee profiles, files, exports, workflow requests, search, ARIA, or jobs. Prove isolation across those data surfaces or enforce a database-per-customer-group deployment boundary before enabling a second customer on the same runtime. Verify legacy UAE permissions and cross-entity access before MC-03.
+- MC-03–MC-14 remain pending at this checkpoint. No affected route changes, commits or test results are recorded for those packages.
